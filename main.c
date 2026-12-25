@@ -5,7 +5,11 @@
 #include <poll.h>
 #include <errno.h>
 #include <signal.h>
-#include "game.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include "animation.h"
 #include "way.h"
 
 typedef void *Json;
@@ -208,6 +212,22 @@ int main(void) {
     signal(SIGINT, finish);
     signal(SIGPIPE, SIG_IGN);
     srand(time(NULL));
+    const char *home_dir = getenv("HOME");
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    char config[PATH_MAX], root[PATH_MAX];
+    if (!home_dir ||
+        snprintf(root, sizeof root, "%s/.local/share/hyprcats/characters", home_dir) >=
+            (int)sizeof root ||
+        snprintf(config, sizeof config, "%s%s/hyprcats/config.ini",
+                 xdg && *xdg ? xdg : home_dir,
+                 xdg && *xdg ? "" : "/.config") >= (int)sizeof config) {
+        fatal("Проверьте HOME и XDG_CONFIG_HOME");
+    }
+    bool missing = access(config, F_OK) < 0 && errno == ENOENT;
+    if (!load_characters(missing ? NULL : config, root)) {
+        fatal("Ошибка загрузки персонажей");
+    }
+    atexit(unload_characters);
     init_display();
     int fd = ipc(".socket2.sock");
     if (fd < 0) {
@@ -238,14 +258,12 @@ int main(void) {
         if (configured && t >= next_frame) {
             bool fast = advance(t, bound(t - last_frame, 0, 0.05));
             last_frame = t;
-            if (leaving && cats[0].x >= width && cats[1].x >= width) {
+            if (leaving && pets[0].x >= width && pets[1].x >= width) {
                 hide();
             } else {
                 render(t);
             }
-            next_frame =
-                t + (fast ? 1.0 / 30
-                          : (cats[0].mode == SLEEP && cats[1].mode == SLEEP ? 1.0 : 0.125));
+            next_frame = t + frame_delay(t, fast);
         }
         if (wl_display_dispatch_pending(display) < 0) {
             break;

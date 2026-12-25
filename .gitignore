@@ -1,2 +1,4 @@
 HyprCats-linux-x86_64.tar.gz
 hyprcats-bin
+hyprcats-tests
+*.patch

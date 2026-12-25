@@ -1,0 +1,192 @@
+#include "animation.h"
+#include <math.h>
+#include <string.h>
+
+double duration(const Pet *pet, enum ClipId id, double fallback) {
+    const Clip *clip = &pet->art->clips[id];
+    return clip->fps ? (double)clip->frames / clip->fps : fallback;
+}
+
+bool is_flying(const Pet *p) {
+    return p->art->clips[FLY].png &&
+           (p->mode == ENTER || p->mode == EXITING || (p->mode == WALK && p->flying));
+}
+
+static enum ClipId action(const Pet *p, double t) {
+    if (is_flying(p)) {
+        return FLY;
+    }
+    switch (p->mode) {
+        case ENTER:
+        case EXITING:
+            return RUN;
+        case AIR:
+            return FALL;
+        case HELD:
+            return DANGLE;
+        case SLEEP:
+            return NAP;
+        case WALK:
+            return STRIDE;
+        case PLAY:
+            return BOUNCE;
+        case REST:
+            if (p->flip_until > t) {
+                return ROLL;
+            }
+            if (p->landing_until > t) {
+                return LAND;
+            }
+            if (p->heart_until > t) {
+                return HAPPY;
+            }
+            return IDLE;
+    }
+    return IDLE;
+}
+
+// Эффект поверх любого персонажа. Он остаётся вертикальным даже при перевороте.
+static void heart(Pet *p, int step) {
+    static const char *shape[] = {".##.##.", "#######", "#######",
+                                  ".#####.", "..###..", "...#..."};
+    int left = p->art->anchor_x - 3;
+    // Отступ от видимого рисунка с учётом прозрачного поля над головой.
+    int d = p->art->density;
+    int top = 0;
+    for (int row = 0; row < p->art->height * d; row++) {
+        int col = 0;
+        while (col < p->art->width * d && !(p->pixels[row][col] >> 24)) {
+            col++;
+        }
+        if (col < p->art->width * d) {
+            top = (int)fmax(0, row / d - 15);
+            break;
+        }
+    }
+    top += step / 2;
+    for (int y = 0; y < 6; y++) {
+        for (int x = 0; x < 7; x++) {
+            if (shape[y][x] != '#' || left + x < 0 || left + x >= p->art->width ||
+                top + y >= p->art->height) {
+                continue;
+            }
+            for (int j = 0; j < d; j++) {
+                for (int i = 0; i < d; i++) {
+                    p->pixels[(top + y) * d + j][(left + x) * d + i] =
+                        (x == 1 && y == 1) ? 0xffffcbd5 : 0xffff4068;
+                }
+            }
+        }
+    }
+}
+
+void sprite(Pet *p, double t) {
+    const Character *art = p->art;
+    enum ClipId id = action(p, t);
+    if (id == RUN && !art->clips[id].png) {
+        id = STRIDE;
+    }
+    const Clip *clip = &art->clips[id];
+    if (!clip->png) {
+        clip = &art->clips[IDLE];
+    }
+    if (p->playing != clip) {
+        if (!decode_clip(art, clip, p->sheet)) {
+            return;
+        }
+        p->playing = clip;
+        p->clip_start = t;
+        p->last_frame = -1;
+    }
+    int step = p->heart_until > t ? (int)ceil((p->heart_until - t) * 8) : 0;
+    double count = floor(fmax(0, t - p->clip_start) * clip->fps + 1e-7);
+    int frame =
+        clip->loop ? (int)fmod(count, clip->frames) : (int)fmin(count, clip->frames - 1);
+    if (p->last_frame == frame && p->last_face == p->face && p->last_heart == step) {
+        return;
+    }
+    p->last_frame = frame;
+    p->last_face = p->face;
+    p->last_heart = step;
+    int w = art->width * art->density;
+    for (int y = 0; y < art->height * art->density; y++) {
+        const uint32_t *src = p->sheet + (y * clip->frames + frame) * w;
+        for (int x = 0; x < w; x++) {
+            p->pixels[y][x] = src[p->face > 0 ? x : w - 1 - x];
+        }
+    }
+    if (step) {
+        heart(p, step);
+    }
+}
+
+// В покое будим цикл ровно к следующему кадру любого из двух персонажей.
+double frame_delay(double t, bool moving) {
+    if (moving) {
+        return 1.0 / 30;
+    }
+    double delay = 1;
+    for (int i = 0; i < PET_COUNT; i++) {
+        const Pet *p = &pets[i];
+        const Clip *clip = p->playing;
+        if (!clip) {
+            continue;
+        }
+        double elapsed = fmax(0, t - p->clip_start);
+        double frame = floor(elapsed * clip->fps + 1e-7);
+        if (clip->frames > 1 && (clip->loop || frame < clip->frames - 1)) {
+            delay = fmin(delay, (frame + 1) / clip->fps - elapsed);
+        }
+        if (p->mode == REST) {
+            delay = fmin(delay, fmin(p->sleep_at, p->until) - t);
+        }
+    }
+    return fmax(.001, delay);
+}
+
+bool visible_cell(const Pet *p, int col, int row) {
+    int d = p->art->density;
+    for (int y = 0; y < d; y++) {
+        for (int x = 0; x < d; x++) {
+            if (p->pixels[row * d + y][col * d + x] >> 24) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Интерполяция уже умноженных на альфу каналов исключает тёмный ореол.
+static uint32_t mix(uint32_t a, uint32_t b, unsigned f) {
+    const uint32_t mask = 0x00ff00ff;
+    unsigned inv = 256 - f;
+    uint32_t rb = (((a & mask) * inv + (b & mask) * f) >> 8) & mask;
+    uint32_t ag = (((a >> 8) & mask) * inv + ((b >> 8) & mask) * f) & ~mask;
+    return ag | rb;
+}
+
+void scale_sprite(const Pet *p, uint32_t *dest) {
+    const int d = p->art->density, w = p->art->width * d, h = p->art->height * d;
+    if (d == 1) {
+        for (int y = 0; y < p->h; y++) {
+            for (int x = 0; x < p->w; x++) {
+                dest[y * p->w + x] = p->pixels[y / p->scale][x / p->scale];
+            }
+        }
+        return;
+    }
+    int xs[MAX_SURFACE_SIDE];
+    for (int x = 0; x < p->w; x++) {
+        xs[x] = bound((2 * x + 1) * 128 * d / p->scale - 128, 0, (w - 1) * 256);
+    }
+    for (int y = 0; y < p->h; y++) {
+        int yf = bound((2 * y + 1) * 128 * d / p->scale - 128, 0, (h - 1) * 256);
+        int y0 = yf >> 8, y1 = y0 + (y0 + 1 < h);
+        for (int x = 0; x < p->w; x++) {
+            int x0 = xs[x] >> 8, x1 = x0 + (x0 + 1 < w);
+            unsigned f = xs[x] & 255;
+            dest[y * p->w + x] = mix(mix(p->pixels[y0][x0], p->pixels[y0][x1], f),
+                                     mix(p->pixels[y1][x0], p->pixels[y1][x1], f), yf & 255);
+        }
+    }
+}

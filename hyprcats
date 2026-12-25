@@ -41,7 +41,7 @@ fi
 : "${HYPRLAND_INSTANCE_SIGNATURE:?Запустите из Hyprland}" "${WAYLAND_DISPLAY:?}"
 rm -f "$dir/ready" "$dir/stop"
 mkfifo "$dir/stop"
-app="$HOME/.local/lib/hyprcats/app"
+app="$HOME/.local/lib/hyprcats/hyprcats"
 
 # Через дескриптор 3 приложение получает сигнал остановки, через 4 сообщает о запуске.
 setsid -f "$app" 8>&- 3<>"$dir/stop" 4>"$dir/ready" </dev/null >"$dir/log" 2>&1

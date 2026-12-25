@@ -99,11 +99,12 @@ typedef struct {
 typedef struct {
     Obj surf, sub;
     Buffer b[2];
-    uint32_t last[ROWS][COLS];
+    uint32_t last[MAX_IMAGE_SIDE][MAX_IMAGE_SIDE];
+    bool mask[MAX_SIDE][MAX_SIDE];
     int x, y;
 } Surface;
 
-static Surface surfaces[CAT_COUNT];
+static Surface surfaces[PET_COUNT];
 
 static void release(void *d, Obj buf) {
     (void)buf;
@@ -113,10 +114,14 @@ static void release(void *d, Obj buf) {
 static Fn releases[] = {(Fn)release};
 
 static void setup_buffers(void) {
-    int bytes = SPRITE_WIDTH * SPRITE_HEIGHT * 4;
+    int size = 4;
+    for (int i = 0; i < PET_COUNT; i++) {
+        const Slot *s = &slots[i];
+        size += 2 * s->character->width * s->character->height * s->scale * s->scale * 4;
+    }
     int fd = memfd_create("hyprcats", MFD_CLOEXEC);
     // Один прозрачный пиксель фона и два буфера на каждого кота.
-    int size = 4 + 2 * CAT_COUNT * bytes;
+    int off = 4;
     if (fd < 0 || ftruncate(fd, size)) {
         fatal("memfd");
     }
@@ -126,13 +131,15 @@ static void setup_buffers(void) {
     }
     Obj pool = make(shm, 0, wl_shm_pool_interface, fd, size);
     blank = make(pool, 0, wl_buffer_interface, 0, 1, 1, 4, 0);
-    for (int i = 0; i < CAT_COUNT; i++) {
+    for (int i = 0; i < PET_COUNT; i++) {
+        const Slot *slot = &slots[i];
+        int w = slot->character->width * slot->scale;
+        int h = slot->character->height * slot->scale;
         for (int k = 0; k < 2; k++) {
             Buffer *b = &surfaces[i].b[k];
-            int off = 4 + (i * 2 + k) * bytes;
             b->p = (uint32_t *)(p + off);
-            b->buf = make(pool, 0, wl_buffer_interface, off, SPRITE_WIDTH, SPRITE_HEIGHT,
-                          SPRITE_WIDTH * 4, 0);
+            b->buf = make(pool, 0, wl_buffer_interface, off, w, h, w * 4, 0);
+            off += w * h * 4;
             listen_to(b->buf, releases, b);
         }
     }
@@ -188,12 +195,13 @@ static void show(Obj output) {
     vp = make(view, 1, viewport, root);
     Obj empty = make(comp, 1, wl_region_interface);
     sendreq(root, 5, empty);
-    for (int i = 0; i < CAT_COUNT; i++) {
+    for (int i = 0; i < PET_COUNT; i++) {
         Surface *s = surfaces + i;
         s->surf = make(comp, 0, wl_surface_interface);
         s->sub = make(subcomp, 1, wl_subsurface_interface, s->surf, root);
         s->x = s->y = -9999;
         memset(s->last, 0, sizeof s->last);
+        memset(s->mask, 0, sizeof s->mask);
         sendreq(s->surf, 5, empty);
     }
     drop(empty, 0);
@@ -201,7 +209,7 @@ static void show(Obj output) {
 }
 
 static void hide(void) {
-    for (int i = 0; i < CAT_COUNT; i++) {
+    for (int i = 0; i < PET_COUNT; i++) {
         drop(surfaces[i].sub, 0);
         drop(surfaces[i].surf, 0);
     }
@@ -216,9 +224,9 @@ static void hide(void) {
 static void render(double t) {
     bool changed = dirty;
     dirty = false;
-    for (int i = 0; i < CAT_COUNT; i++) {
+    for (int i = 0; i < PET_COUNT; i++) {
         Surface *s = surfaces + i;
-        Cat *c = cats + i;
+        Pet *c = pets + i;
         sprite(c, t);
         if (memcmp(s->last, c->pixels, sizeof s->last)) {
             Buffer *b = &s->b[s->b[0].busy ? 1 : 0];
@@ -227,13 +235,14 @@ static void render(double t) {
                 continue;
             }
             memcpy(s->last, c->pixels, sizeof s->last);
-            for (int j = 0; j < SPRITE_HEIGHT; j++) {
-                for (int x = 0; x < SPRITE_WIDTH; x++) {
-                    b->p[j * SPRITE_WIDTH + x] = c->pixels[j / PIXEL_SIZE][x / PIXEL_SIZE];
+            for (int y = 0; y < c->art->height; y++) {
+                for (int x = 0; x < c->art->width; x++) {
+                    s->mask[y][x] = visible_cell(c, x, y);
                 }
             }
+            scale_sprite(c, b->p);
             sendreq(s->surf, 1, b->buf, 0, 0);
-            sendreq(s->surf, 2, 0, 0, SPRITE_WIDTH, SPRITE_HEIGHT);
+            sendreq(s->surf, 2, 0, 0, c->w, c->h);
             sendreq(s->surf, 6);
             b->busy = changed = true;
         }
@@ -251,20 +260,21 @@ static void render(double t) {
 
     // Объединяем соседние непрозрачные клетки в полосы для области ввода.
     Obj region = make(comp, 1, wl_region_interface);
-    for (int i = 0; i < CAT_COUNT && !leaving; i++) {
+    for (int i = 0; i < PET_COUNT && !leaving; i++) {
         Surface *s = surfaces + i;
-        for (int j = 0; j < ROWS; j++) {
-            for (int x = 0; x < COLS;) {
-                if (!s->last[j][x]) {
+        const Pet *c = &pets[i];
+        for (int j = 0; j < c->art->height; j++) {
+            for (int x = 0; x < c->art->width;) {
+                if (!s->mask[j][x]) {
                     x++;
                     continue;
                 }
                 int start = x;
-                while (x < COLS && s->last[j][x]) {
+                while (x < c->art->width && s->mask[j][x]) {
                     x++;
                 }
-                sendreq(region, 1, s->x + start * PIXEL_SIZE, s->y + j * PIXEL_SIZE,
-                        (x - start) * PIXEL_SIZE, PIXEL_SIZE);
+                sendreq(region, 1, s->x + start * c->scale, s->y + j * c->scale,
+                        (x - start) * c->scale, c->scale);
             }
         }
     }
