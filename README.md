@@ -1,18 +1,11 @@
-# HyprCats
-
-Два пиксельных кота для Hyprland. Архив включает исполняемый файл Linux x86-64, скрипт, код на C и тесты. Установка в домашний каталог. Конфигурация Hyprland и автозагрузка остаются без изменений.
-
-## Установка на Arch Linux
-
-В распакованном каталоге выполните
+# Установка на Arch Linux
 
 ```sh
-sudo pacman -S --needed wayland json-c util-linux
-./install.sh
+sudo pacman -S --needed base-devel wayland json-c util-linux
+make install
 ~/.local/bin/hyprcats on
 ```
 
-Запускайте из своей сессии Hyprland без sudo. Установщик заменяет файлы ~/.local/bin/hyprcats и ~/.local/lib/hyprcats/app. При обновлении завершает предыдущий экземпляр. Для пересборки предварительно установите gcc и make, выполните `make clean && make && make test`, затем запустите установщик.
 
 ## Управление
 
@@ -35,8 +28,6 @@ sudo pacman -S --needed wayland json-c util-linux
 ## Диагностика
 
 Если котов не видно, проверьте `hyprctl -j workspaces` и откройте первый свободный номер. Сам терминал тоже занимает стол. Журнал запуска доступен по пути `$XDG_RUNTIME_DIR/hyprcats/log`. Если работает старый прототип на Python, завершите его отдельно. После выхода из сеанса для запуска снова выполните on.
-
-Для проверки логики выполните `make test`. Дополнительный тест `python3 integration.py` требует Python 3 и компилятор. Он использует имитацию Wayland и Hyprland с тестовым транспортом. Реальную сессию Hyprland, драйвер, курсор и масштабирование он не проверяет.
 
 ## Удаление
 

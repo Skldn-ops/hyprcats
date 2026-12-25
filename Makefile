@@ -5,8 +5,7 @@ hyprcats-bin: main.c game.h way.h
 	$(CC) $(CFLAGS) main.c -o $@ $(LDLIBS)
 
 install: hyprcats-bin
-	install -Dm755 hyprcats-bin "$(HOME)/.local/lib/hyprcats/app"
-	install -Dm755 hyprcats "$(HOME)/.local/bin/hyprcats"
+	./install.sh
 
 clean:
 	rm -f hyprcats-bin

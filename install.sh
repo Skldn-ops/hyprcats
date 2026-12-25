@@ -4,7 +4,7 @@ set -eu
 cd -- "$(dirname -- "$0")"
 
 if [[ -x "$HOME/.local/bin/hyprcats" ]]; then
-    ./hyprcats off
+    "$HOME/.local/bin/hyprcats" off
 fi
 
 install -Dm755 hyprcats-bin "$HOME/.local/lib/hyprcats/app"
