@@ -1,38 +1,62 @@
 #!/bin/bash
 set -eu
+
 case ${1-} in
-  on|off) [ "$#" = 1 ] || exit 2 ;;
-  *) echo 'hyprcats on | hyprcats off' >&2; exit 2 ;;
+    on | off)
+        [ "$#" = 1 ] || exit 2
+        ;;
+    *)
+        echo 'hyprcats on | hyprcats off' >&2
+        exit 2
+        ;;
 esac
+
 umask 077
 dir="${XDG_RUNTIME_DIR:?}/hyprcats"
 mkdir -p "$dir"
+
+# Блокировка 8 сериализует команды, 9 удерживается до завершения приложения.
 exec 8>"$dir/control.lock"
 flock 8
 exec 9>"$dir/app.lock"
- 
+
 if [ "$1" = off ]; then
     if ! flock -n 9; then
         if [ -p "$dir/stop" ]; then
             printf x 1<>"$dir/stop"
         fi
-        flock -w 4 9 || { echo 'Не удалось дождаться остановки' >&2; exit 1; }
+        flock -w 4 9 || {
+            echo 'Не удалось дождаться остановки' >&2
+            exit 1
+        }
     fi
     rm -f "$dir/ready" "$dir/stop"
     exit 0
 fi
-if ! flock -n 9; then exit 0; fi
+
+if ! flock -n 9; then
+    exit 0
+fi
+
 : "${HYPRLAND_INSTANCE_SIGNATURE:?Запустите из Hyprland}" "${WAYLAND_DISPLAY:?}"
 rm -f "$dir/ready" "$dir/stop"
 mkfifo "$dir/stop"
 app="$HOME/.local/lib/hyprcats/app"
+
+# Через дескриптор 3 приложение получает сигнал остановки, через 4 сообщает о запуске.
 setsid -f "$app" 8>&- 3<>"$dir/stop" 4>"$dir/ready" </dev/null >"$dir/log" 2>&1
 exec 9>&-
-for ((i=0;i<150;i++)); do
-    if [ -s "$dir/ready" ]; then exit 0; fi
-    if flock -n "$dir/app.lock" true; then break; fi
+
+for ((i = 0; i < 150; i++)); do
+    if [ -s "$dir/ready" ]; then
+        exit 0
+    fi
+    if flock -n "$dir/app.lock" true; then
+        break
+    fi
     sleep .02
 done
+
 cat "$dir/log" >&2
 echo 'Не удалось подтвердить запуск HyprCats' >&2
 exit 1
