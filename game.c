@@ -255,7 +255,7 @@ bool advance(double t, double dt) {
         }
         switch (c->mode) {
             case ENTER:
-                c->x += 490 * dt;
+                c->x += 735 * dt;
                 if (c->x >= fmin(max_x(c), c->until)) {
                     c->x = fmin(max_x(c), c->until);
                     rest(c, t);
