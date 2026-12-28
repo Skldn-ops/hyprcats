@@ -93,8 +93,11 @@ loop = true
 
 ```sh
 ~/.local/bin/hyprcats off
-rm -f ~/.local/bin/hyprcats ~/.local/lib/hyprcats/app
+rm -f ~/.local/bin/hyprcats ~/.local/lib/hyprcats/hyprcats
 rmdir ~/.local/lib/hyprcats
+# Deletes config files:
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/hyprcats/config.ini"
+rmdir "${XDG_CONFIG_HOME:-$HOME/.config}/hyprcats"
+# Deletes sprites:
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/hyprcats"
 ```
-
-Конфигурация и графика остаются в пользовательских каталогах
