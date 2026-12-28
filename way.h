@@ -254,6 +254,13 @@ static void render(double t) {
             changed = true;
         }
     }
+    // Обновляем область ввода и при истечении интервала двойного клика.
+    static int old_x = -1, old_y = -1;
+    int x = -1, y = -1;
+    bool target = hop_target(t, &x, &y);
+    changed |= old_x != x || old_y != y;
+    old_x = x;
+    old_y = y;
     if (!changed) {
         return;
     }
@@ -277,6 +284,10 @@ static void render(double t) {
                         (x - start) * c->scale, c->scale);
             }
         }
+    }
+    if (target) {
+        int side = 2 * CLICK_RADIUS + 1;
+        sendreq(region, 1, x - CLICK_RADIUS, y - CLICK_RADIUS, side, side);
     }
     sendreq(root, 5, region);
     drop(region, 0);

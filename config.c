@@ -5,7 +5,8 @@
 #include <string.h>
 
 static const char *const names[CLIP_COUNT] = {
-    "idle", "walk", "run", "held", "fall", "sleep", "play", "happy", "landing", "flip", "fly", "flare"};
+    "idle", "walk", "run", "held", "fall", "sleep", "play", "happy",
+    "landing", "flip", "fly", "flare", "hop"};
 
 static char *trim(char *s) {
     while (isspace((unsigned char)*s)) {

@@ -4,6 +4,8 @@
 // Колесо передаём как внутреннее событие, отдельно от кодов кнопок Linux.
 enum { MOUSE_LEFT = 272, MOUSE_RIGHT = 273, WHEEL_EVENT = 1000 };
 
+enum { CLICK_RADIUS = 10 };
+
 enum state { REST, WALK, HELD, AIR, PLAY, SLEEP, EXITING, ENTER };
 
 typedef struct {
@@ -11,7 +13,7 @@ typedef struct {
     double vx, vy; // Скорость в пикселях в секунду.
     double until;  // В ENTER это целевая координата X, в REST, WALK и PLAY — время окончания.
     double sleep_at, heart_until, flip_until, landing_until, flight_started;
-    double click_heart_until, hop_at; // Сердечко сразу, прыжок после ожидания второго клика.
+    double click_heart_until, hop_at; // Конец показа сердечка и начало прыжка.
     double pet_distance;
     int face; // +1 вправо, -1 влево.
     const Character *art;
@@ -40,3 +42,4 @@ int hit(double x, double y);
 void motion(double x, double y, double t);
 void button(int key, bool down, double t);
 bool advance(double t, double dt);
+bool hop_target(double t, int *x, int *y);

@@ -21,6 +21,7 @@ enum ClipId {
     ROLL,
     FLY,
     FLARE,
+    HOP,
     CLIP_COUNT
 };
 

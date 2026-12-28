@@ -12,8 +12,7 @@ static double last_drag_time, next_play_time;
 bool leaving;
 
 static const double double_click_time = 0.35;
-static const double click_radius = 10;
-static const double hop_duration = 0.36;
+static const double hop_duration = 14.0 / 30; // Лапы касаются пола на кадре 14.
 static struct {
     int index;
     double x, y, deadline;
@@ -104,7 +103,7 @@ void motion(double x, double y, double t) {
     mouse_x = x;
     mouse_y = y;
     if (first_click.index >= 0 &&
-        (t > first_click.deadline || hypot(x - first_click.x, y - first_click.y) > click_radius)) {
+        (t > first_click.deadline || hypot(x - first_click.x, y - first_click.y) > CLICK_RADIUS)) {
         first_click.index = -1;
     }
     if (leaving) {
@@ -140,6 +139,16 @@ void motion(double x, double y, double t) {
     }
 }
 
+bool hop_target(double t, int *x, int *y) {
+    if (first_click.index < 0 || t > first_click.deadline ||
+        pets[first_click.index].hop_at <= 0) {
+        return false;
+    }
+    *x = floor(first_click.x);
+    *y = floor(first_click.y);
+    return true;
+}
+
 void button(int key, bool down, double t) {
     if (leaving || (key != MOUSE_LEFT && key != MOUSE_RIGHT && key != WHEEL_EVENT)) {
         return;
@@ -166,9 +175,15 @@ void button(int key, bool down, double t) {
         return;
     }
     int i = hit(mouse_x, mouse_y);
-    bool second_click = first_click.index == i && first_click.released &&
-                        t <= first_click.deadline &&
-                        hypot(mouse_x - first_click.x, mouse_y - first_click.y) <= click_radius;
+    bool repeat = key == MOUSE_LEFT && first_click.index >= 0 && first_click.released &&
+                  t <= first_click.deadline &&
+                  hypot(mouse_x - first_click.x, mouse_y - first_click.y) <= CLICK_RADIUS;
+    // Если дракон выпрыгнул из-под курсора, сохраняем исходную точку захвата.
+    // Видимый питомец под курсором всегда имеет приоритет.
+    if (repeat && i < 0 && pets[first_click.index].hop_at > 0) {
+        i = first_click.index;
+    }
+    bool second_click = repeat && first_click.index == i;
     first_click.index = -1;
     if (i < 0) {
         return;
@@ -183,13 +198,13 @@ void button(int key, bool down, double t) {
         first_click.deadline = t + double_click_time;
         first_click.released = false;
         c->click_heart_until = t + 0.9;
-        // Не сдвигаем цель под курсором, пока возможен второй клик.
+        // Начинаем прыжок сразу, не прерывая полёт или переворот.
         if ((c->mode == REST || (c->mode == WALK && !c->flying)) &&
             c->flip_until <= t && c->landing_until <= t) {
             if (c->mode == WALK) {
                 rest(c, t);
             }
-            c->hop_at = first_click.deadline;
+            c->hop_at = t;
             c->until = fmax(c->until, c->click_heart_until);
         }
         return;
@@ -302,10 +317,11 @@ bool advance(double t, double dt) {
                     double u = (t - c->hop_at) / hop_duration;
                     if (u < 1) {
                         // Небольшая дуга без переходов в HELD, AIR и LAND.
-                        double lift = 6 * c->scale * 4 * u * (1 - u);
+                        double peak = 12 * c->scale;
+                        double lift = peak * 4 * u * (1 - u);
                         c->y = fmax(0, floor_y(c) - lift);
                         c->heart_until = fmax(c->heart_until, c->click_heart_until);
-                    } else {
+                    } else if (t >= c->click_heart_until) {
                         c->hop_at = 0;
                     }
                 }

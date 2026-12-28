@@ -45,6 +45,9 @@ static enum ClipId action(const Pet *p, double t) {
             if (p->landing_until > t) {
                 return LAND;
             }
+            if (p->hop_at > 0 && p->art->clips[HOP].png) {
+                return HOP;
+            }
             if (p->heart_until > t) {
                 return HAPPY;
             }
@@ -109,6 +112,9 @@ void sprite(Pet *p, double t) {
         p->playing = clip;
         p->clip_start = t;
         p->last_frame = -1;
+    }
+    if (id == HOP) {
+        p->clip_start = p->hop_at;
     }
     double heart_end = fmax(p->heart_until, p->click_heart_until);
     int step = heart_end > t ? (int)ceil((heart_end - t) * 8) : 0;
