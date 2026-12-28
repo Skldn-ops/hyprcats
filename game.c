@@ -178,7 +178,7 @@ void button(int key, bool down, double t) {
     bool repeat = key == MOUSE_LEFT && first_click.index >= 0 && first_click.released &&
                   t <= first_click.deadline &&
                   hypot(mouse_x - first_click.x, mouse_y - first_click.y) <= CLICK_RADIUS;
-    // Если дракон выпрыгнул из-под курсора, сохраняем исходную точку захвата.
+    // Если питомец выпрыгнул из-под курсора, сохраняем исходную точку захвата.
     // Видимый питомец под курсором всегда имеет приоритет.
     if (repeat && i < 0 && pets[first_click.index].hop_at > 0) {
         i = first_click.index;
@@ -191,7 +191,7 @@ void button(int key, bool down, double t) {
     Pet *c = pets + i;
     c->sleep_at = t + 60;
     // Отзываемся сразу. Только второе нажатие запускает захват за плечи.
-    if (key == MOUSE_LEFT && c->art->air_offset && !second_click) {
+    if (key == MOUSE_LEFT && c->art->grip_x && !second_click) {
         first_click.index = i;
         first_click.x = mouse_x;
         first_click.y = mouse_y;
@@ -216,7 +216,7 @@ void button(int key, bool down, double t) {
     c->hop_at = 0;
     c->flip_until = 0;
     if (key == MOUSE_LEFT) {
-        if (c->art->air_offset) {
+        if (c->art->grip_x) {
             int grip = c->face > 0 ? c->art->grip_x : c->art->width - c->art->grip_x;
             grab_offset_x = grip * c->scale;
             grab_offset_y = c->art->grip_y * c->scale;

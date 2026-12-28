@@ -179,10 +179,15 @@ bool read_manifest(const char *path, Character *c) {
         fprintf(stderr, "%s: проверьте размеры, anchor и idle\n", path);
         return false;
     }
-    if (c->air_offset &&
+    // Захват за плечи доступен и без планирования.
+    if ((c->grip_x || c->grip_y || c->air_offset) &&
         (!c->grip_x || c->grip_x >= c->width || !c->grip_y ||
-         c->grip_y + c->air_offset >= c->height || !c->clips[DANGLE].loop_from ||
-         !c->clips[FALL].frames || !c->clips[FLARE].frames)) {
+         c->grip_y + c->air_offset >= c->height)) {
+        fprintf(stderr, "%s: проверьте grip_x и grip_y в [anchor]\n", path);
+        return false;
+    }
+    if (c->air_offset &&
+        (!c->clips[DANGLE].loop_from || !c->clips[FALL].frames || !c->clips[FLARE].frames)) {
         fprintf(stderr, "%s: проверьте anchor, held, fall и flare\n", path);
         return false;
     }

@@ -61,8 +61,10 @@ static void heart(Pet *p, int step) {
     static const char *shape[] = {".##.##.", "#######", "#######",
                                   ".#####.", "..###..", "...#..."};
     int left = p->art->anchor_x - 3;
-    // У вытянутого дракона над ушами мало места.
-    if (p->art->air_offset && (p->mode == HELD || p->mode == AIR)) {
+    // При захвате оставляем мордочку и уши открытыми.
+    if (p->mode == HELD && p->art->grip_x && !p->art->air_offset) {
+        left = p->face > 0 ? 5 : p->art->width - 12;
+    } else if (p->art->air_offset && (p->mode == HELD || p->mode == AIR)) {
         left += p->face > 0 ? -12 : 12;
     }
     // Отступ от видимого рисунка с учётом прозрачного поля над головой.
