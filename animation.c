@@ -160,7 +160,17 @@ void sprite(Pet *p, double t) {
 // В покое будим цикл ровно к следующему кадру любого из двух персонажей.
 double frame_delay(double t, bool moving) {
     if (moving) {
-        return 1.0 / 30;
+        // Во время быстрого сальто будим цикл к границе очередного кадра.
+        double delay = 1.0 / 30;
+        for (int i = 0; i < PET_COUNT; i++) {
+            const Pet *p = &pets[i];
+            const Clip *flip = &p->art->clips[ROLL];
+            if (p->playing == flip && flip->fps > 30 && p->flip_until > t) {
+                double next = p->clip_start + (p->last_frame + 1.0) / flip->fps;
+                delay = fmin(delay, fmin(next, p->flip_until) - t);
+            }
+        }
+        return fmax(.001, delay);
     }
     double delay = 1;
     for (int i = 0; i < PET_COUNT; i++) {

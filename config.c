@@ -94,7 +94,12 @@ static bool manifest(void *data, const char *section, const char *key, const cha
             return integer(value, &clip->loop_from, 0, 127);
         }
         if (!strcmp(key, "fps")) {
-            return integer(value, &clip->fps, 1, 30);
+            return integer(value, &clip->fps, 1, i == ROLL ? 60 : 30);
+        }
+        if (i == ROLL && !strcmp(key, "turn") &&
+            (!strcmp(value, "true") || !strcmp(value, "false"))) {
+            c->turn_after_flip = !strcmp(value, "true");
+            return true;
         }
         if (!strcmp(key, "loop") && (!strcmp(value, "true") || !strcmp(value, "false"))) {
             clip->loop = !strcmp(value, "true");

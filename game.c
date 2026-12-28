@@ -209,6 +209,10 @@ void button(int key, bool down, double t) {
         }
         return;
     }
+    // Несколько импульсов колеса за одно движение не перезапускают сальто.
+    if (key == WHEEL_EVENT && c->art->turn_after_flip && c->flip_until > t) {
+        return;
+    }
     c->hop_at = 0;
     c->flip_until = 0;
     if (key == MOUSE_LEFT) {
@@ -313,6 +317,13 @@ bool advance(double t, double dt) {
                 }
                 break;
             case REST:
+                if (c->flip_until > 0 && t >= c->flip_until) {
+                    // Вращение нарисовано в PNG. Следующую позу показываем уже зеркально.
+                    if (c->art->turn_after_flip && c->art->clips[ROLL].png) {
+                        c->face *= -1;
+                    }
+                    c->flip_until = 0;
+                }
                 if (c->hop_at > 0 && t >= c->hop_at) {
                     double u = (t - c->hop_at) / hop_duration;
                     if (u < 1) {

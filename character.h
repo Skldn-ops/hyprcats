@@ -36,6 +36,7 @@ typedef struct {
 typedef struct {
     int width, height, anchor_x, anchor_y, density;
     int grip_x, grip_y, air_offset;
+    bool turn_after_flip;
     Clip clips[CLIP_COUNT];
 } Character;
 
