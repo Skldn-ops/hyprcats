@@ -20,12 +20,13 @@ enum ClipId {
     LAND,
     ROLL,
     FLY,
+    FLARE,
     CLIP_COUNT
 };
 
 typedef struct {
     char file[96];
-    int frames, fps;
+    int frames, fps, loop_from;
     bool loop;
     unsigned char *png;
     size_t bytes;
@@ -33,6 +34,7 @@ typedef struct {
 
 typedef struct {
     int width, height, anchor_x, anchor_y, density;
+    int grip_x, grip_y, air_offset;
     Clip clips[CLIP_COUNT];
 } Character;
 

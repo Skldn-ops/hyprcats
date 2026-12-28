@@ -11,11 +11,12 @@ typedef struct {
     double vx, vy; // Скорость в пикселях в секунду.
     double until;  // В ENTER это целевая координата X, в REST, WALK и PLAY — время окончания.
     double sleep_at, heart_until, flip_until, landing_until, flight_started;
+    double click_heart_until, hop_at; // Сердечко сразу, прыжок после ожидания второго клика.
     double pet_distance;
     int face; // +1 вправо, -1 влево.
     const Character *art;
     int scale, w, h; // Размер поверхности с учётом масштаба.
-    bool flying;
+    bool flying, low_drop;
     uint32_t *sheet;
     const Clip *playing;
     double clip_start;
@@ -31,6 +32,8 @@ extern bool leaving;
 
 double bound(double x, double lo, double hi);
 double floor_y(const Pet *c);
+double air_floor(const Pet *c);
+double flare_height(const Pet *c);
 void arrive(double t);
 void escape(void);
 int hit(double x, double y);

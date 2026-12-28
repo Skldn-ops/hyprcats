@@ -21,6 +21,14 @@ static enum ClipId action(const Pet *p, double t) {
         case EXITING:
             return RUN;
         case AIR:
+            if (p->art->air_offset) {
+                if (p->low_drop) {
+                    return DANGLE;
+                }
+                if (p->vy >= 0 && air_floor(p) - p->y <= flare_height(p)) {
+                    return FLARE;
+                }
+            }
             return FALL;
         case HELD:
             return DANGLE;
@@ -50,6 +58,10 @@ static void heart(Pet *p, int step) {
     static const char *shape[] = {".##.##.", "#######", "#######",
                                   ".#####.", "..###..", "...#..."};
     int left = p->art->anchor_x - 3;
+    // У вытянутого дракона над ушами мало места.
+    if (p->art->air_offset && (p->mode == HELD || p->mode == AIR)) {
+        left += p->face > 0 ? -12 : 12;
+    }
     // Отступ от видимого рисунка с учётом прозрачного поля над головой.
     int d = p->art->density;
     int top = 0;
@@ -98,10 +110,29 @@ void sprite(Pet *p, double t) {
         p->clip_start = t;
         p->last_frame = -1;
     }
-    int step = p->heart_until > t ? (int)ceil((p->heart_until - t) * 8) : 0;
+    double heart_end = fmax(p->heart_until, p->click_heart_until);
+    int step = heart_end > t ? (int)ceil((heart_end - t) * 8) : 0;
     double count = floor(fmax(0, t - p->clip_start) * clip->fps + 1e-7);
-    int frame =
-        clip->loop ? (int)fmod(count, clip->frames) : (int)fmin(count, clip->frames - 1);
+    int frame = (int)fmin(count, clip->frames - 1);
+    if (clip->loop && count >= clip->frames) {
+        int cycle = clip->frames - clip->loop_from;
+        frame = clip->loop_from + (int)fmod(count - clip->frames, cycle);
+    }
+    if (art->air_offset && id == DANGLE && p->y > floor_y(p)) {
+        // У пола вытягиваем туловище только настолько, насколько хватает высоты.
+        double height_left = air_floor(p) - p->y;
+        int limit = clip->loop_from * height_left / (art->air_offset * p->scale);
+        frame = (int)fmin(frame, limit);
+    } else if (art->air_offset && id == FALL && p->y > floor_y(p)) {
+        // При броске вниз ускоряем раскрытие крыльев, чтобы хвост не задел пол.
+        double range = air_floor(p) - floor_y(p) - flare_height(p);
+        double unfolded = bound((p->y - floor_y(p)) / range, 0, 1);
+        frame = (int)fmax(frame, ceil(unfolded * clip->loop_from));
+    } else if (id == FLARE) {
+        // Лапы распрямляются к моменту касания независимо от скорости снижения.
+        double progress = 1 - (air_floor(p) - p->y) / flare_height(p);
+        frame = (int)bound(progress * clip->frames, 0, clip->frames - 1);
+    }
     if (p->last_frame == frame && p->last_face == p->face && p->last_heart == step) {
         return;
     }

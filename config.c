@@ -5,7 +5,7 @@
 #include <string.h>
 
 static const char *const names[CLIP_COUNT] = {
-    "idle", "walk", "run", "held", "fall", "sleep", "play", "happy", "landing", "flip", "fly"};
+    "idle", "walk", "run", "held", "fall", "sleep", "play", "happy", "landing", "flip", "fly", "flare"};
 
 static char *trim(char *s) {
     while (isspace((unsigned char)*s)) {
@@ -62,6 +62,15 @@ static bool manifest(void *data, const char *section, const char *key, const cha
         }
     }
     if (!strcmp(section, "anchor")) {
+        if (!strcmp(key, "grip_x")) {
+            return integer(value, &c->grip_x, 1, MAX_SIDE);
+        }
+        if (!strcmp(key, "grip_y")) {
+            return integer(value, &c->grip_y, 1, MAX_SIDE);
+        }
+        if (!strcmp(key, "air_offset")) {
+            return integer(value, &c->air_offset, 1, MAX_SIDE);
+        }
         if (!strcmp(key, "x")) {
             return integer(value, &c->anchor_x, 0, MAX_SIDE);
         }
@@ -79,6 +88,9 @@ static bool manifest(void *data, const char *section, const char *key, const cha
         }
         if (!strcmp(key, "frames")) {
             return integer(value, &clip->frames, 1, 128);
+        }
+        if (!strcmp(key, "loop_from")) {
+            return integer(value, &clip->loop_from, 0, 127);
         }
         if (!strcmp(key, "fps")) {
             return integer(value, &clip->fps, 1, 30);
@@ -161,8 +173,19 @@ bool read_manifest(const char *path, Character *c) {
         fprintf(stderr, "%s: проверьте размеры, anchor и idle\n", path);
         return false;
     }
+    if (c->air_offset &&
+        (!c->grip_x || c->grip_x >= c->width || !c->grip_y ||
+         c->grip_y + c->air_offset >= c->height || !c->clips[DANGLE].loop_from ||
+         !c->clips[FALL].frames || !c->clips[FLARE].frames)) {
+        fprintf(stderr, "%s: проверьте anchor, held, fall и flare\n", path);
+        return false;
+    }
     for (int i = 0; i < CLIP_COUNT; i++) {
         Clip *a = &c->clips[i];
+        if (a->loop_from && (!a->loop || a->loop_from >= a->frames)) {
+            fprintf(stderr, "%s: неверный loop_from в [%s]\n", path, names[i]);
+            return false;
+        }
         if ((a->file[0] || a->frames || a->fps) && (!a->frames || !a->fps || !a->file[0])) {
             fprintf(stderr, "%s: неполная секция [%s]\n", path, names[i]);
             return false;

@@ -11,12 +11,31 @@ static double grab_offset_x, grab_offset_y;
 static double last_drag_time, next_play_time;
 bool leaving;
 
+static const double double_click_time = 0.35;
+static const double click_radius = 10;
+static const double hop_duration = 0.36;
+static struct {
+    int index;
+    double x, y, deadline;
+    bool released;
+} first_click = {.index = -1};
+
 double bound(double x, double lo, double hi) {
     return fmax(lo, fmin(x, hi));
 }
 
 double floor_y(const Pet *c) {
     return fmax(0, height - c->art->anchor_y * c->scale - 6);
+}
+
+// В воздухе плечи находятся выше в кадре. Нижнее прозрачное поле
+// может заходить за край экрана, пока лапы опускаются до пола.
+double air_floor(const Pet *c) {
+    return floor_y(c) + c->art->air_offset * c->scale;
+}
+
+double flare_height(const Pet *c) {
+    return fmin(42, c->art->air_offset * c->scale * 0.5);
 }
 
 static double max_x(const Pet *c) {
@@ -32,6 +51,7 @@ static void rest(Pet *c, double t) {
 
 void arrive(double t) {
     held_index = -1;
+    first_click.index = -1;
     leaving = false;
     next_play_time = t + 3;
     for (int i = 0; i < PET_COUNT; i++) {
@@ -55,12 +75,13 @@ void arrive(double t) {
 
 void escape(void) {
     held_index = -1;
+    first_click.index = -1;
     leaving = true;
     for (int i = 0; i < PET_COUNT; i++) {
         Pet *c = pets + i;
         c->mode = EXITING;
         c->face = 1;
-        c->flip_until = c->heart_until = 0;
+        c->flip_until = c->heart_until = c->click_heart_until = c->hop_at = 0;
     }
 }
 
@@ -82,13 +103,17 @@ void motion(double x, double y, double t) {
     double distance = hypot(mouse_x - x, mouse_y - y);
     mouse_x = x;
     mouse_y = y;
+    if (first_click.index >= 0 &&
+        (t > first_click.deadline || hypot(x - first_click.x, y - first_click.y) > click_radius)) {
+        first_click.index = -1;
+    }
     if (leaving) {
         return;
     }
     if (held_index >= 0) {
         Pet *c = pets + held_index;
         double next_x = bound(x - grab_offset_x, 0, max_x(c)),
-               next_y = bound(y - grab_offset_y, 0, floor_y(c));
+               next_y = bound(y - grab_offset_y, 0, air_floor(c));
         double dt = bound(t - last_drag_time, 0.005, 0.1);
         // Смешиваем старую и новую скорость, чтобы сгладить рывки мыши.
         c->vx = bound(0.55 * c->vx + 0.45 * (next_x - c->x) / dt, -1450, 1450);
@@ -119,26 +144,69 @@ void button(int key, bool down, double t) {
     if (leaving || (key != MOUSE_LEFT && key != MOUSE_RIGHT && key != WHEEL_EVENT)) {
         return;
     }
+    if (key == MOUSE_LEFT && !down && held_index < 0) {
+        first_click.released = true;
+        return;
+    }
     if (key == MOUSE_LEFT && !down && held_index >= 0) {
         Pet *c = pets + held_index;
         held_index = -1;
         if (t - last_drag_time > 0.10) {
             c->vx = c->vy = 0;
         }
+        if (c->art->air_offset) {
+            c->low_drop = c->y > floor_y(c);
+            c->vy = bound(c->vy, -600, 205);
+        }
         c->mode = AIR;
         c->heart_until = t + 0.9;
         return;
     }
+    if (!down || held_index >= 0) {
+        return;
+    }
     int i = hit(mouse_x, mouse_y);
-    if (!down || i < 0 || held_index >= 0) {
+    bool second_click = first_click.index == i && first_click.released &&
+                        t <= first_click.deadline &&
+                        hypot(mouse_x - first_click.x, mouse_y - first_click.y) <= click_radius;
+    first_click.index = -1;
+    if (i < 0) {
         return;
     }
     Pet *c = pets + i;
     c->sleep_at = t + 60;
+    // Отзываемся сразу. Только второе нажатие запускает захват за плечи.
+    if (key == MOUSE_LEFT && c->art->air_offset && !second_click) {
+        first_click.index = i;
+        first_click.x = mouse_x;
+        first_click.y = mouse_y;
+        first_click.deadline = t + double_click_time;
+        first_click.released = false;
+        c->click_heart_until = t + 0.9;
+        // Не сдвигаем цель под курсором, пока возможен второй клик.
+        if ((c->mode == REST || (c->mode == WALK && !c->flying)) &&
+            c->flip_until <= t && c->landing_until <= t) {
+            if (c->mode == WALK) {
+                rest(c, t);
+            }
+            c->hop_at = first_click.deadline;
+            c->until = fmax(c->until, c->click_heart_until);
+        }
+        return;
+    }
+    c->hop_at = 0;
     c->flip_until = 0;
     if (key == MOUSE_LEFT) {
-        grab_offset_x = mouse_x - c->x;
-        grab_offset_y = mouse_y - c->y;
+        if (c->art->air_offset) {
+            int grip = c->face > 0 ? c->art->grip_x : c->art->width - c->art->grip_x;
+            grab_offset_x = grip * c->scale;
+            grab_offset_y = c->art->grip_y * c->scale;
+            c->x = bound(mouse_x - grab_offset_x, 0, max_x(c));
+            c->y = bound(mouse_y - grab_offset_y, 0, air_floor(c));
+        } else {
+            grab_offset_x = mouse_x - c->x;
+            grab_offset_y = mouse_y - c->y;
+        }
         last_drag_time = t;
         held_index = i;
         c->vx = c->vy = 0;
@@ -150,7 +218,7 @@ void button(int key, bool down, double t) {
                 rest(c, t);
             } else {
                 c->mode = SLEEP;
-                c->heart_until = 0;
+                c->heart_until = c->click_heart_until = 0;
             }
         } else if (key == WHEEL_EVENT) {
             rest(c, t);
@@ -180,9 +248,22 @@ bool advance(double t, double dt) {
             case HELD:
                 break;
             case AIR:
-                c->vy += 2100 * dt;
+                if (c->art->air_offset) {
+                    // При раскрытии крыльев скорость плавно выходит на 205 пикселей/с.
+                    if (c->vy < 0) {
+                        c->vy = fmin(0, c->vy + 2100 * dt);
+                    } else {
+                        c->vy += (205 - c->vy) * (1 - exp(-dt / 0.23));
+                    }
+                    c->vx *= exp(-3 * dt);
+                } else {
+                    c->vy += 2100 * dt;
+                }
                 c->x += c->vx * dt;
                 c->y += c->vy * dt;
+                if (c->low_drop && c->y <= floor_y(c)) {
+                    c->low_drop = false;
+                }
                 if (c->x < 0 || c->x > max_x(c)) {
                     c->vx *= -0.55;
                     c->x = bound(c->x, 0, max_x(c));
@@ -191,7 +272,7 @@ bool advance(double t, double dt) {
                     c->y = 0;
                     c->vy = fabs(c->vy) * 0.45;
                 }
-                if (c->y >= floor_y(c)) {
+                if (c->y >= air_floor(c)) {
                     c->y = floor_y(c);
                     c->landing_until = t + duration(c, LAND, 0.16);
                     if (c->vy > 550) {
@@ -217,6 +298,17 @@ bool advance(double t, double dt) {
                 }
                 break;
             case REST:
+                if (c->hop_at > 0 && t >= c->hop_at) {
+                    double u = (t - c->hop_at) / hop_duration;
+                    if (u < 1) {
+                        // Небольшая дуга без переходов в HELD, AIR и LAND.
+                        double lift = 6 * c->scale * 4 * u * (1 - u);
+                        c->y = fmax(0, floor_y(c) - lift);
+                        c->heart_until = fmax(c->heart_until, c->click_heart_until);
+                    } else {
+                        c->hop_at = 0;
+                    }
+                }
                 if (t >= c->sleep_at) {
                     c->mode = SLEEP;
                 } else if (t >= c->until) {
@@ -246,7 +338,7 @@ bool advance(double t, double dt) {
             c->y = fmax(0, floor_y(c) - ramp * (26 + 6 * sin(elapsed * 5)));
         }
         moving |= (c->mode != REST && c->mode != SLEEP) || c->heart_until > t ||
-                  c->landing_until > t || c->flip_until > t;
+                  c->click_heart_until > t || c->landing_until > t || c->flip_until > t;
     }
 
     // Совместная игра рассчитана на одну пару.
@@ -257,7 +349,7 @@ bool advance(double t, double dt) {
     double gap = a->w * (a->art->clips[FLY].png ? 0.44 : 0.28) +
                  b->w * (b->art->clips[FLY].png ? 0.44 : 0.28);
     if (t > next_play_time && a->mode <= WALK && b->mode <= WALK && a->flip_until <= t &&
-        b->flip_until <= t && fabs(ax - bx) < gap * 1.14) {
+        b->flip_until <= t && !a->hop_at && !b->hop_at && fabs(ax - bx) < gap * 1.14) {
         int dir = ax < bx ? 1 : -1;
         double mid = bound((ax + bx) / 2, gap / 2, width - gap / 2);
         a->face = dir;
